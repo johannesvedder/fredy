@@ -315,13 +315,17 @@ export default function MapView() {
     popupRoots.current = [];
 
     homeAddresses.forEach((home) => {
+      const popupContent = document.createElement('div');
+      popupContent.className = 'map-popup-content';
+      const title = document.createElement('h4');
+      title.textContent = home.label || t('map.popupHomeAddress');
+      const address = document.createElement('p');
+      address.textContent = home.address;
+      popupContent.append(title, address);
+
       const marker = new maplibregl.Marker({ color: HOME_MARKER_COLOR })
         .setLngLat([home.coords.lng, home.coords.lat])
-        .setPopup(
-          new maplibregl.Popup({ offset: 25 }).setHTML(
-            `<div class="map-popup-content"><h4>${home.label || t('map.popupHomeAddress')}</h4><p>${home.address}</p></div>`,
-          ),
-        )
+        .setPopup(new maplibregl.Popup({ offset: 25 }).setDOMContent(popupContent))
         .addTo(map.current);
       homeMarkers.current.push(marker);
     });

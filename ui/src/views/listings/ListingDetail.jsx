@@ -226,26 +226,32 @@ export default function ListingDetail() {
     const mapInstance = map.current;
     const markers = [];
 
+    const listingPopupContent = document.createElement('div');
+    const listingPopupTitle = document.createElement('h4');
+    listingPopupTitle.textContent = t('listing.detail.mapPopupListingLocation');
+    const listingPopupAddress = document.createElement('p');
+    listingPopupAddress.textContent = listing.address;
+    listingPopupContent.append(listingPopupTitle, listingPopupAddress);
+
     markers.push(
       new maplibregl.Marker({ color: '#3FB1CE' })
         .setLngLat([listing.longitude, listing.latitude])
-        .setPopup(
-          new maplibregl.Popup({ offset: 25 }).setHTML(
-            `<h4>${t('listing.detail.mapPopupListingLocation')}</h4><p>${listing.address}</p>`,
-          ),
-        )
+        .setPopup(new maplibregl.Popup({ offset: 25 }).setDOMContent(listingPopupContent))
         .addTo(mapInstance),
     );
 
     homeAddresses.forEach((home) => {
+      const popupContent = document.createElement('div');
+      const title = document.createElement('h4');
+      title.textContent = home.label || t('listing.detail.mapPopupHomeAddress');
+      const address = document.createElement('p');
+      address.textContent = home.address;
+      popupContent.append(title, address);
+
       markers.push(
         new maplibregl.Marker({ color: HOME_MARKER_COLOR })
           .setLngLat([home.coords.lng, home.coords.lat])
-          .setPopup(
-            new maplibregl.Popup({ offset: 25 }).setHTML(
-              `<h4>${home.label || t('listing.detail.mapPopupHomeAddress')}</h4><p>${home.address}</p>`,
-            ),
-          )
+          .setPopup(new maplibregl.Popup({ offset: 25 }).setDOMContent(popupContent))
           .addTo(mapInstance),
       );
     });
