@@ -8,6 +8,7 @@ import { vi, describe, it, expect, beforeEach } from 'vitest';
 const root = (await import('node:path')).resolve('.');
 const storagePath = root + '/lib/services/storage/listingsStorage.js';
 const settingsPath = root + '/lib/services/storage/settingsStorage.js';
+const jobStoragePath = root + '/lib/services/storage/jobStorage.js';
 const clientPath = root + '/lib/services/transit/transitousClient.js';
 const reachabilityPath = root + '/lib/services/transit/reachabilityService.js';
 const planPath = root + '/lib/services/transit/travelTimeService.js';
@@ -37,6 +38,9 @@ async function loadSweeper() {
     saveListingTravelTimes: (listingId, entries, _at, opts) =>
       state.saved.push({ listingId, entries, stamp: opts?.stamp !== false }),
     recordTravelTimeFailure: (listingId) => state.failures.push(listingId),
+  }));
+  vi.doMock(jobStoragePath, () => ({
+    getJob: (jobId) => ({ id: jobId, commuteFilter: state.commuteFiltersByJob[jobId] ?? null }),
   }));
   vi.doMock(settingsPath, () => ({
     getSettings: async () => state.settings,
@@ -120,6 +124,7 @@ beforeEach(() => {
     saved: [],
     failures: [],
     addressesByUser: { u1: [address()] },
+    commuteFiltersByJob: {},
     settings: {
       travelTimeLimitPerRun: 500,
       travelTimeMaxAgeDays: 30,
@@ -138,6 +143,34 @@ beforeEach(() => {
 });
 
 describe('runTravelTimeSweep', () => {
+  it('honours each job address selection during the periodic sweep', async () => {
+    state.commuteFiltersByJob.j1 = { addressLabels: ['Home'], limits: {} };
+
+    const { run } = await loadSweeper();
+    await run({ now: NOW });
+
+    expect(state.reachabilityCalls).toHaveLength(1);
+    expect(state.saved[0].entries.map((entry) => entry.label)).toEqual(['Home']);
+  });
+
+  it('keeps different selections separate for two jobs owned by the same user', async () => {
+    state.addressesByUser.u1 = [address(), address({ label: 'School', coords: { lat: 52.4, lng: 13.3 } })];
+    state.due = [
+      { id: 'l1', latitude: LAT, longitude: LNG, job_id: 'j1', user_id: 'u1' },
+      { id: 'l2', latitude: LAT, longitude: LNG, job_id: 'j2', user_id: 'u1' },
+    ];
+    state.commuteFiltersByJob = {
+      j1: { addressLabels: ['Home'], limits: {} },
+      j2: { addressLabels: ['School'], limits: {} },
+    };
+
+    const { run } = await loadSweeper();
+    await run({ now: NOW });
+
+    expect(state.reachabilityCalls).toHaveLength(2);
+    expect(state.saved.map((saved) => saved.entries[0].label)).toEqual(['Home', 'School']);
+  });
+
   it('asks the routing service once per address, not once per listing', async () => {
     state.due = Array.from({ length: 25 }, (_, i) => ({
       id: `l${i}`,

@@ -66,7 +66,7 @@ export function commuteBudgetOf(address) {
  * it in.
  *
  * @param {Array<Object>|null|undefined} addresses - The user's saved addresses.
- * @param {{limits?: Record<string, number>}|null|undefined} commuteFilter - As stored on the job.
+ * @param {{limits?: Record<string, number>, addressLabels?: string[]}|null|undefined} commuteFilter - As stored on the job.
  * @returns {Array<Object>} Addresses with a `maxMinutes`. Empty for a job without a filter, which is
  *   what leaves every pin and every badge in the plain, uncoloured state.
  */
@@ -75,7 +75,9 @@ export function addressesWithBudget(addresses, commuteFilter) {
   if (limits == null || typeof limits !== 'object') {
     return [];
   }
+  const selected = Array.isArray(commuteFilter?.addressLabels) ? new Set(commuteFilter.addressLabels) : null;
   return (Array.isArray(addresses) ? addresses : [])
+    .filter((address) => selected == null || selected.has(address?.label))
     .map((address) => ({ ...address, maxMinutes: limits[address?.label] }))
     .filter((address) => commuteBudgetOf(address) != null);
 }

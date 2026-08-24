@@ -3,9 +3,8 @@
  * Licensed under Apache-2.0 with Commons Clause and Attribution/Naming Clause
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useUrlState, parseNumber, parseString, parseBoolean } from '../../hooks/useSearchParamState.js';
-import { getAddresses } from '../../utils.js';
 import maplibregl from '../../components/map/maplibre.js';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useActions, useSelector } from '../../services/state/store.js';
@@ -82,7 +81,7 @@ export default function MapView() {
   const [searchParams, setSearchParams] = sp;
   const listings = useSelector((state) => state.listingsData.mapListings);
   const userSettings = useSelector((state) => state.userSettings.settings);
-  const homeAddresses = useMemo(() => getAddresses(userSettings), [userSettings]);
+  const homeAddresses = useSelector((state) => state.listingsData.mapReferenceAddresses);
 
   const language = userSettings?.language ?? 'en';
   // Absent means off, which is why this needed no migration.

@@ -7,8 +7,10 @@ import { describe, it, expect } from 'vitest';
 import {
   DEFAULT_COMMUTE_ACTION,
   ESTIMATE_TOLERANCE,
+  addressesForJob,
   addressesWithBudget,
   exceedsCommuteBudget,
+  materializeCommuteFilter,
   normalizeCommuteBudget,
   normalizeCommuteFilter,
 } from '../../lib/utils/commuteBudget.js';
@@ -25,8 +27,10 @@ function transitEntry(minutes, overrides = {}) {
 }
 
 /** The user's saved addresses. What the job says about them is passed separately, as it is stored. */
-const WORK = { label: 'Work', mode: 'transit' };
-const SCHOOL = { label: 'School', mode: 'transit' };
+/** @type {import('../../lib/types/listing.js').Address} */
+const WORK = { label: 'Work', address: 'Office', coords: { lat: 52.5, lng: 13.4 }, mode: 'transit' };
+/** @type {import('../../lib/types/listing.js').Address} */
+const SCHOOL = { label: 'School', address: 'School', coords: { lat: 52.4, lng: 13.3 }, mode: 'transit' };
 
 /**
  * The two halves joined the way the pipeline joins them.
@@ -64,6 +68,19 @@ describe('commuteBudget', () => {
       });
     });
 
+    it('preserves an explicit address selection even without limits', () => {
+      expect(normalizeCommuteFilter({ addressLabels: [] })).toEqual({
+        action: DEFAULT_COMMUTE_ACTION,
+        limits: {},
+        addressLabels: [],
+      });
+      expect(normalizeCommuteFilter({ addressLabels: ['Work', 'Work', '', 4] })).toEqual({
+        action: DEFAULT_COMMUTE_ACTION,
+        limits: {},
+        addressLabels: ['Work'],
+      });
+    });
+
     it('drops the entries that are not limits', () => {
       const filter = normalizeCommuteFilter({ action: 'exclude', limits: { Work: 35, Gym: 0, Pool: '', '  ': 20 } });
       expect(filter).toEqual({ action: 'exclude', limits: { Work: 35 } });
@@ -90,6 +107,31 @@ describe('commuteBudget', () => {
     });
   });
 
+  describe('job address selection', () => {
+    it('keeps legacy jobs on all saved addresses', () => {
+      expect(addressesForJob([WORK, SCHOOL], null)).toEqual([WORK, SCHOOL]);
+      expect(addressesForJob([WORK, SCHOOL], { limits: { Work: 35 } })).toEqual([WORK, SCHOOL]);
+    });
+
+    it('distinguishes an explicit empty selection from a missing one', () => {
+      expect(addressesForJob([WORK, SCHOOL], { addressLabels: [], limits: {} })).toEqual([]);
+      expect(addressesForJob([WORK, SCHOOL], { addressLabels: ['School'], limits: {} })).toEqual([SCHOOL]);
+    });
+
+    it('materializes every current address for a newly saved job', () => {
+      expect(materializeCommuteFilter(null, [WORK, SCHOOL])).toEqual({
+        action: DEFAULT_COMMUTE_ACTION,
+        limits: {},
+        addressLabels: ['Work', 'School'],
+      });
+    });
+
+    it('does not enable an address added after an explicit selection was stored', () => {
+      const stored = materializeCommuteFilter({ addressLabels: ['Work'], limits: {} }, [WORK, SCHOOL]);
+      expect(addressesForJob([WORK, SCHOOL], stored)).toEqual([WORK]);
+    });
+  });
+
   describe('addressesWithBudget', () => {
     it("joins the job's limits onto the addresses that carry the mode", () => {
       const addresses = budgeted({ limits: { Work: 35 } });
@@ -103,6 +145,15 @@ describe('commuteBudget', () => {
      */
     it('drops a limit whose address is gone', () => {
       expect(budgeted({ limits: { Gym: 20 } })).toEqual([]);
+    });
+
+    it('does not enforce a stale limit for a disabled address', () => {
+      expect(
+        addressesWithBudget(
+          [WORK, SCHOOL],
+          normalizeCommuteFilter({ addressLabels: ['School'], limits: { Work: 35 } }),
+        ),
+      ).toEqual([]);
     });
 
     it('has nothing to enforce without a filter', () => {

@@ -10,9 +10,8 @@ import { get as getLastNotification, reset as resetNotifications } from './mocks
 
 // The sweep is a network call and is not what these tests are about: they check what the pipeline
 // does with travel times, and the listings arrive carrying their own.
-vi.mock('../lib/services/listings/travelTimeSweeper.js', () => ({
-  updateTravelTimesForListings: async () => {},
-}));
+const updateTravelTimesForListings = vi.fn(async () => {});
+vi.mock('../lib/services/listings/travelTimeSweeper.js', () => ({ updateTravelTimesForListings }));
 
 const HOME = { lat: 52.52, lng: 13.4 };
 
@@ -75,7 +74,32 @@ describe("applying a job's commute filter", () => {
   beforeEach(() => {
     mockStore.deletedIds.length = 0;
     resetNotifications();
-    mockStore.setUserSettings({ home_addresses: [WORK] });
+    updateTravelTimesForListings.mockClear();
+    mockStore.setUserSettings({
+      home_addresses: [WORK, { label: 'School', address: 'school', coords: { lat: 52.4, lng: 13.3 }, mode: 'transit' }],
+    });
+  });
+
+  it('calculates travel times only for the addresses selected by this job', async () => {
+    await notifiedIds({
+      listings: [listing('near', 12)],
+      providerId: 'commute-selection',
+      commuteFilter: { addressLabels: ['Work'], limits: {} },
+    });
+
+    expect(updateTravelTimesForListings).toHaveBeenCalledOnce();
+    const calls = /** @type {any[][]} */ (updateTravelTimesForListings.mock.calls);
+    expect(calls[0][1].map((address) => address.label)).toEqual(['Work']);
+  });
+
+  it('calculates no travel times for an explicit empty selection', async () => {
+    await notifiedIds({
+      listings: [listing('near', 12)],
+      providerId: 'commute-selection-none',
+      commuteFilter: { addressLabels: [], limits: {} },
+    });
+
+    expect(updateTravelTimesForListings).not.toHaveBeenCalled();
   });
 
   it('notifies about everything when the job has no filter', async () => {

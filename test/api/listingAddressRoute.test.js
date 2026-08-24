@@ -38,11 +38,17 @@ import { updateDistancesForListing } from '../../lib/services/geocoding/distance
 import { isAdmin } from '../../lib/api/security.js';
 import listingsPlugin from '../../lib/api/routes/listingsRouter.js';
 
+const mockedListingStorage = vi.mocked(listingStorage);
+const mockedGetJob = vi.mocked(getJob);
+const mockedGetSettings = vi.mocked(getSettings);
+const mockedIsAdmin = vi.mocked(isAdmin);
+
 async function buildApp() {
   const app = Fastify();
   app.addHook('onRequest', async (request) => {
-    request.session = { currentUser: 'user-1' };
-    request.currentUser = { id: 'user-1' };
+    const mutableRequest = /** @type {any} */ (request);
+    mutableRequest.session = { currentUser: 'user-1' };
+    mutableRequest.currentUser = { id: 'user-1' };
   });
   await app.register(listingsPlugin);
   await app.ready();
@@ -58,12 +64,12 @@ const post = async (body) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  listingStorage.userCanAccessListing.mockReturnValue(true);
-  listingStorage.getListingById.mockReturnValue({ id: 'listing-1', job_id: 'job-1', address: 'old address' });
-  listingStorage.setListingAddress.mockReturnValue(1);
-  getJob.mockReturnValue({ id: 'job-1', userId: 'owner-1' });
-  getSettings.mockResolvedValue({ demoMode: false });
-  isAdmin.mockReturnValue(false);
+  mockedListingStorage.userCanAccessListing.mockReturnValue(true);
+  mockedListingStorage.getListingById.mockReturnValue({ id: 'listing-1', job_id: 'job-1', address: 'old address' });
+  mockedListingStorage.setListingAddress.mockReturnValue(1);
+  mockedGetJob.mockReturnValue({ id: 'job-1', userId: 'owner-1' });
+  mockedGetSettings.mockResolvedValue({ demoMode: false });
+  mockedIsAdmin.mockReturnValue(false);
 });
 
 describe('POST /:listingId/address', () => {
@@ -91,8 +97,12 @@ describe('POST /:listingId/address', () => {
   });
 
   it('answers with the refreshed listing so the caller need not fetch it again', async () => {
-    listingStorage.getListingById.mockReturnValueOnce({ id: 'listing-1', job_id: 'job-1', address: 'old address' });
-    listingStorage.getListingById.mockReturnValueOnce({
+    mockedListingStorage.getListingById.mockReturnValueOnce({
+      id: 'listing-1',
+      job_id: 'job-1',
+      address: 'old address',
+    });
+    mockedListingStorage.getListingById.mockReturnValueOnce({
       id: 'listing-1',
       job_id: 'job-1',
       address: VALID_BODY.address,
@@ -113,7 +123,7 @@ describe('POST /:listingId/address', () => {
   });
 
   it('still saves when the job has vanished, without recomputing distances', async () => {
-    getJob.mockReturnValue(null);
+    mockedGetJob.mockReturnValue(null);
 
     const response = await post(VALID_BODY);
 
@@ -164,7 +174,7 @@ describe('POST /:listingId/address', () => {
 
   describe('access', () => {
     it('refuses a listing the user cannot see', async () => {
-      listingStorage.userCanAccessListing.mockReturnValue(false);
+      mockedListingStorage.userCanAccessListing.mockReturnValue(false);
 
       const response = await post(VALID_BODY);
 
@@ -173,13 +183,13 @@ describe('POST /:listingId/address', () => {
     });
 
     it('refuses in demo mode unless the user is an admin', async () => {
-      getSettings.mockResolvedValue({ demoMode: true });
+      mockedGetSettings.mockResolvedValue({ demoMode: true });
 
       const denied = await post(VALID_BODY);
       expect(denied.statusCode).toBe(403);
       expect(listingStorage.setListingAddress).not.toHaveBeenCalled();
 
-      isAdmin.mockReturnValue(true);
+      mockedIsAdmin.mockReturnValue(true);
       const allowed = await post(VALID_BODY);
       expect(allowed.statusCode).toBe(200);
     });
@@ -187,7 +197,7 @@ describe('POST /:listingId/address', () => {
 
   describe('failures', () => {
     it('reports a listing that disappeared as 404', async () => {
-      listingStorage.getListingById.mockReturnValue(null);
+      mockedListingStorage.getListingById.mockReturnValue(null);
 
       const response = await post(VALID_BODY);
 
@@ -195,7 +205,7 @@ describe('POST /:listingId/address', () => {
     });
 
     it('reports an update that changed nothing as 404', async () => {
-      listingStorage.setListingAddress.mockReturnValue(0);
+      mockedListingStorage.setListingAddress.mockReturnValue(0);
 
       const response = await post(VALID_BODY);
 
@@ -204,7 +214,7 @@ describe('POST /:listingId/address', () => {
     });
 
     it('turns a storage failure into a 500', async () => {
-      listingStorage.setListingAddress.mockImplementation(() => {
+      mockedListingStorage.setListingAddress.mockImplementation(() => {
         throw new Error('database on fire');
       });
 
