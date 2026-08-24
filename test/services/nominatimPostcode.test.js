@@ -51,6 +51,43 @@ describe('Nominatim postcode validation', () => {
     expect(urls[0]).toContain('addressdetails=1');
   });
 
+  it.each([
+    ['Austrian', '1030 Wien', ['at'], '1010'],
+    ['Swiss', '8001 Zürich', ['ch'], '3000'],
+  ])('rejects a contradictory postcode in %s scope', async (_label, query, countries, wrong) => {
+    responses.push(answer(200, [{ lat: '1', lon: '2', address: { postcode: wrong } }]));
+    const client = await loadClient();
+
+    await expect(client.geocode(query, countries)).resolves.toEqual({ lat: -1, lng: -1 });
+  });
+
+  it('does not treat four digits as a postcode outside Austrian or Swiss scope', async () => {
+    responses.push(answer(200, [{ lat: '52.52', lon: '13.4', address: { postcode: '10117' } }]));
+    const client = await loadClient();
+
+    await expect(client.geocode('Haus 1030, Berlin', ['de'])).resolves.toEqual({ lat: 52.52, lng: 13.4 });
+  });
+
+  it('prefers a postcode after a comma over an earlier house number in mixed scope', async () => {
+    responses.push(answer(200, [{ lat: '52.52', lon: '13.4', address: { postcode: '10117' } }]));
+    const client = await loadClient();
+
+    await expect(client.geocode('Musterstraße 1030, 10117 Berlin', ['de', 'at'])).resolves.toEqual({
+      lat: 52.52,
+      lng: 13.4,
+    });
+  });
+
+  it('uses the final eligible token before locality text when there is no comma', async () => {
+    responses.push(answer(200, [{ lat: '52.52', lon: '13.4', address: { postcode: '10117' } }]));
+    const client = await loadClient();
+
+    await expect(client.geocode('Musterstraße 1030 10117 Berlin', ['de', 'at'])).resolves.toEqual({
+      lat: 52.52,
+      lng: 13.4,
+    });
+  });
+
   it('uses a matching result even when Nominatim ranks a different postcode first', async () => {
     responses.push(
       answer(200, [

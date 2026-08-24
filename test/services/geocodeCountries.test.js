@@ -96,7 +96,8 @@ describe('the geocode cache', () => {
     geocode = vi.fn(async () => ({ lat: 1, lng: 2 }));
 
     vi.doMock(root + '/lib/services/storage/listingsStorage.js', () => ({ getGeocoordinatesByAddress }));
-    vi.doMock(root + '/lib/services/geocoding/client/nominatimClient.js', () => ({
+    vi.doMock(root + '/lib/services/geocoding/client/nominatimClient.js', async (importOriginal) => ({
+      ...(await importOriginal()),
       geocode,
       isPaused: () => false,
     }));
@@ -155,6 +156,22 @@ describe('the geocode cache', () => {
     await service.geocodeAddress('45659 Stadtmitte', ['de']);
 
     expect(geocode).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not cache a non-postcoded result as validated', async () => {
+    await service.geocodeAddress('Stadtmitte', ['de'], { skipCache: true });
+    await service.geocodeAddress('Stadtmitte', ['de']);
+
+    expect(geocode).toHaveBeenCalledTimes(2);
+  });
+
+  it('evicts the oldest validated coordinate when the cache reaches its bound', async () => {
+    for (let postcode = 10000; postcode <= 11000; postcode++) {
+      await service.geocodeAddress(`${postcode} Testort`, ['de']);
+    }
+    await service.geocodeAddress('10000 Testort', ['de']);
+
+    expect(geocode).toHaveBeenCalledTimes(1002);
   });
 
   it('lets a manual retry bypass the listing-backed cache', async () => {
