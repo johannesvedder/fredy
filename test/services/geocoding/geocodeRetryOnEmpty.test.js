@@ -109,6 +109,14 @@ describe('geocodeAddress retrying without a trailing parenthesis', () => {
     expect(asked()).toEqual([address, '10117']);
   });
 
+  it('does not fall back to a lone house number before a locality', async () => {
+    geocodeMock.mockResolvedValue(NOT_FOUND);
+    const address = 'Musterstraße 1030 Wien';
+
+    await expect(geocodeAddress(address, ['at'])).resolves.toEqual(NOT_FOUND);
+    expect(asked()).toEqual([address]);
+  });
+
   // A null answer means the geocoder could not be reached, or is standing off after a 429. Asking
   // again would double the requests exactly when Nominatim has said to stop.
   it('does not retry when the geocoder never answered', async () => {

@@ -78,7 +78,7 @@ describe('Nominatim postcode validation', () => {
     });
   });
 
-  it('uses the final eligible token before locality text when there is no comma', async () => {
+  it('uses the postcode after a house number when there is no comma', async () => {
     responses.push(answer(200, [{ lat: '52.52', lon: '13.4', address: { postcode: '10117' } }]));
     const client = await loadClient();
 
@@ -86,6 +86,13 @@ describe('Nominatim postcode validation', () => {
       lat: 52.52,
       lng: 13.4,
     });
+  });
+
+  it('does not treat a lone house number before a locality as a postcode', async () => {
+    responses.push(answer(200, [{ lat: '48.2', lon: '16.37', address: { postcode: '1010' } }]));
+    const client = await loadClient();
+
+    await expect(client.geocode('Musterstraße 1030 Wien', ['at'])).resolves.toEqual({ lat: 48.2, lng: 16.37 });
   });
 
   it('uses a matching result even when Nominatim ranks a different postcode first', async () => {
