@@ -67,8 +67,9 @@ async function buildServer({ demoMode = false, isAdmin = false } = {}) {
   const plugin = (await import(root + '/lib/api/routes/listingsRouter.js')).default;
   const app = Fastify();
   app.addHook('preHandler', (request, _reply, done) => {
-    request.session = { currentUser: 'user-1' };
-    request.currentUser = { id: 'user-1', isAdmin };
+    const mutableRequest = /** @type {any} */ (request);
+    mutableRequest.session = { currentUser: 'user-1' };
+    mutableRequest.currentUser = { id: 'user-1', isAdmin };
     done();
   });
   await app.register(plugin, { prefix: '/api/listings' });
@@ -113,7 +114,7 @@ describe('POST /api/listings/:listingId/geocode', () => {
     const app = await buildServer();
     await retry(app);
 
-    expect(geocodeCalls).toEqual([['Office Street 1, Berlin', ['ch']]]);
+    expect(geocodeCalls).toEqual([['Office Street 1, Berlin', ['ch'], { skipCache: true }]]);
     await app.close();
   });
 
@@ -121,7 +122,7 @@ describe('POST /api/listings/:listingId/geocode', () => {
     const app = await buildServer();
     await retry(app);
 
-    expect(geocodeCalls).toEqual([['Office Street 1, Berlin', ['de']]]);
+    expect(geocodeCalls).toEqual([['Office Street 1, Berlin', ['de'], { skipCache: true }]]);
     await app.close();
   });
 

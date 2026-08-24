@@ -136,4 +136,35 @@ describe('the geocode cache', () => {
 
     expect(geocode).toHaveBeenCalledWith('Domplatte, Köln', ['de']);
   });
+
+  it('does not trust legacy cached coordinates for an address carrying a postcode', async () => {
+    getGeocoordinatesByAddress.mockReturnValue({ lat: 52.5120808, lng: 13.3896554 });
+    geocode.mockResolvedValue({ lat: 51.6166565, lng: 7.1857027 });
+
+    await expect(service.geocodeAddress('45659 Stadtmitte', ['de'])).resolves.toEqual({
+      lat: 51.6166565,
+      lng: 7.1857027,
+    });
+    expect(getGeocoordinatesByAddress).not.toHaveBeenCalled();
+  });
+
+  it('keeps validated postcoded results cached for the rest of the process', async () => {
+    geocode.mockResolvedValue({ lat: 51.6166565, lng: 7.1857027 });
+
+    await service.geocodeAddress('45659 Stadtmitte', ['de']);
+    await service.geocodeAddress('45659 Stadtmitte', ['de']);
+
+    expect(geocode).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a manual retry bypass the listing-backed cache', async () => {
+    getGeocoordinatesByAddress.mockReturnValue({ lat: 52.5, lng: 13.4 });
+    geocode.mockResolvedValue({ lat: 51.5, lng: 7.4 });
+
+    await expect(service.geocodeAddress('Stadtmitte', ['de'], { skipCache: true })).resolves.toEqual({
+      lat: 51.5,
+      lng: 7.4,
+    });
+    expect(getGeocoordinatesByAddress).not.toHaveBeenCalled();
+  });
 });

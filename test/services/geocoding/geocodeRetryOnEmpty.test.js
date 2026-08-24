@@ -73,11 +73,21 @@ describe('geocodeAddress retrying without a trailing parenthesis', () => {
     expect(asked()).toHaveLength(2);
   });
 
-  it('does not retry an address with no parenthesis to drop', async () => {
+  it('does not retry an address with neither a parenthesis nor a postcode fallback', async () => {
     geocodeMock.mockResolvedValue(NOT_FOUND);
 
-    await geocodeAddress('40217 Unterbilk', ['de']);
-    expect(asked()).toEqual(['40217 Unterbilk']);
+    await geocodeAddress('Unterbilk', ['de']);
+    expect(asked()).toEqual(['Unterbilk']);
+  });
+
+  it('falls back to the postcode after an ambiguous place name is rejected', async () => {
+    geocodeMock.mockResolvedValueOnce(NOT_FOUND).mockResolvedValueOnce({ lat: 51.6166565, lng: 7.1857027 });
+
+    await expect(geocodeAddress('45659 Stadtmitte', ['de'])).resolves.toEqual({
+      lat: 51.6166565,
+      lng: 7.1857027,
+    });
+    expect(asked()).toEqual(['45659 Stadtmitte', '45659']);
   });
 
   // A null answer means the geocoder could not be reached, or is standing off after a 429. Asking
@@ -85,8 +95,8 @@ describe('geocodeAddress retrying without a trailing parenthesis', () => {
   it('does not retry when the geocoder never answered', async () => {
     geocodeMock.mockResolvedValue(null);
 
-    await expect(geocodeAddress('40217 Unterbilk (0.6 km)', ['de'])).resolves.toBeNull();
-    expect(asked()).toEqual(['40217 Unterbilk (0.6 km)']);
+    await expect(geocodeAddress('40218 Flingern (0.6 km)', ['de'])).resolves.toBeNull();
+    expect(asked()).toEqual(['40218 Flingern (0.6 km)']);
   });
 
   it('does not retry an address that is nothing but a parenthesis', async () => {
