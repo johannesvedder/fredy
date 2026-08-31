@@ -8,6 +8,9 @@ import Database from 'better-sqlite3';
 import Fastify from 'fastify';
 
 let db;
+let homeAddresses = [];
+let distanceSelectionUpdates = [];
+let travelSelectionUpdates = [];
 
 vi.mock('../../lib/services/storage/SqliteConnection.js', () => ({
   default: {
@@ -21,7 +24,15 @@ vi.mock('../../lib/services/storage/SqliteConnection.js', () => ({
 // authorisation. Mocking the whole module out avoids needing a `settings` table too.
 vi.mock('../../lib/services/storage/settingsStorage.js', () => ({
   getSettings: async () => ({ demoMode: false }),
+  getUserSettings: () => ({ home_addresses: homeAddresses }),
+  getAddresses: (settings) => settings?.home_addresses ?? [],
   upsertSettings: () => {},
+}));
+vi.mock('../../lib/services/geocoding/distanceService.js', () => ({
+  updateDistancesForJobAddressSelection: (...args) => distanceSelectionUpdates.push(args),
+}));
+vi.mock('../../lib/services/storage/listingsStorage.js', () => ({
+  applyTravelTimeSelectionForJob: (...args) => travelSelectionUpdates.push(args),
 }));
 
 const ALICE = { id: 'u1', username: 'alice', isAdmin: false };
@@ -44,8 +55,9 @@ describe('POST /api/jobs channel authorisation', () => {
     const plugin = (await import('../../lib/api/routes/jobRouter.js')).default;
     const instance = Fastify();
     instance.addHook('preHandler', async (request) => {
-      request.currentUser = currentUser;
-      request.session = { currentUser: currentUser.id };
+      const mutableRequest = /** @type {any} */ (request);
+      mutableRequest.currentUser = currentUser;
+      mutableRequest.session = { currentUser: currentUser.id };
     });
     await instance.register(plugin, { prefix: '/api/jobs' });
     return instance;
@@ -53,6 +65,9 @@ describe('POST /api/jobs channel authorisation', () => {
 
   beforeEach(async () => {
     currentUser = ALICE;
+    homeAddresses = [];
+    distanceSelectionUpdates = [];
+    travelSelectionUpdates = [];
     db = new Database(':memory:');
     db.exec(`
       CREATE TABLE jobs (
@@ -116,6 +131,44 @@ describe('POST /api/jobs channel authorisation', () => {
   const post = (payload) => app.inject({ method: 'POST', url: '/api/jobs', payload });
   const jobCount = () => db.prepare(`SELECT COUNT(1) AS c FROM jobs`).get().c;
   const soleJobRow = () => db.prepare(`SELECT * FROM jobs`).get();
+
+  it('materializes every current address as selected for a new job', async () => {
+    homeAddresses = [{ label: 'Work' }, { label: 'School' }];
+
+    const response = await post(jobPayload());
+
+    expect(response.statusCode).toBe(200);
+    expect(JSON.parse(soleJobRow().commute_filter)).toEqual({
+      action: 'notify',
+      limits: {},
+      addressLabels: ['Work', 'School'],
+    });
+  });
+
+  it('preserves an explicit empty selection for a new job', async () => {
+    homeAddresses = [{ label: 'Work' }];
+
+    const response = await post(jobPayload({ commuteFilter: { addressLabels: [], limits: {} } }));
+
+    expect(response.statusCode).toBe(200);
+    expect(JSON.parse(soleJobRow().commute_filter).addressLabels).toEqual([]);
+  });
+
+  it('recomputes existing listings when the selected addresses change', async () => {
+    homeAddresses = [{ label: 'Work' }, { label: 'School' }];
+    await post(jobPayload());
+    const jobId = soleJobRow().id;
+
+    const response = await post(
+      jobPayload({ jobId, commuteFilter: { action: 'notify', addressLabels: ['Work'], limits: {} } }),
+    );
+
+    expect(response.statusCode).toBe(200);
+    expect(distanceSelectionUpdates).toEqual([
+      [jobId, 'u1', { action: 'notify', addressLabels: ['Work'], limits: {} }],
+    ]);
+    expect(travelSelectionUpdates).toEqual([[jobId, ['Work']]]);
+  });
 
   it('lets the owner of a private channel save a job referencing it, storing exactly the reference shape', async () => {
     const channelId = seedChannel();

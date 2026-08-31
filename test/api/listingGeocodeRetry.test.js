@@ -57,10 +57,13 @@ async function buildServer({ demoMode = false, isAdmin = false } = {}) {
   vi.doMock(distanceServicePath, () => ({
     updateDistancesForListing: (...args) => distanceUpdates.push(args),
   }));
-  vi.doMock(jobStoragePath, () => ({ getJob: () => ({ userId: 'owner-1' }) }));
+  vi.doMock(jobStoragePath, () => ({
+    getJob: () => ({ userId: 'owner-1', commuteFilter: { addressLabels: ['Work'], limits: {} } }),
+  }));
   vi.doMock(settingsStoragePath, () => ({
     getSettings: async () => ({ demoMode }),
     getUserSettings: () => ({}),
+    getAddresses: () => [],
   }));
   vi.doMock(trackerPath, () => ({ trackPoi: async () => {} }));
 
@@ -98,7 +101,7 @@ describe('POST /api/listings/:listingId/geocode', () => {
     expect(response.json().status).toBe('found');
     expect(stored).toEqual([{ id: 'listing-1', latitude: 52.52, longitude: 13.4 }]);
     // Distances belong to whoever owns the job, not to whoever is looking, because jobs are shared.
-    expect(distanceUpdates[0]).toEqual(['listing-1', 52.52, 13.4, 'owner-1']);
+    expect(distanceUpdates[0]).toEqual(['listing-1', 52.52, 13.4, 'owner-1', { addressLabels: ['Work'], limits: {} }]);
     await app.close();
   });
 

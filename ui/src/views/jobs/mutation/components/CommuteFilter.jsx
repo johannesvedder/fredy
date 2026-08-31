@@ -4,7 +4,7 @@
  */
 
 import { useId } from 'react';
-import { Banner, InputNumber, Select } from '@douyinfe/semi-ui-19';
+import { Banner, InputNumber, Select, Switch } from '@douyinfe/semi-ui-19';
 import { Link } from 'react-router';
 
 import { useSelector } from '../../../../services/state/store';
@@ -14,6 +14,7 @@ import {
   DEFAULT_COMMUTE_ACTION,
   orphanedCommuteLabels,
   savedAddresses,
+  selectedAddressLabels,
   toCommuteLimit,
 } from '../../../../services/jobs/commuteFilter.js';
 import './commuteFilter.less';
@@ -32,9 +33,8 @@ import './commuteFilter.less';
  * say how far is too far; it may not say how you get there.
  *
  * @param {Object} props
- * @param {{action?: string, limits?: Record<string, number>}|null} props.value
- * @param {(next: {action: string, limits: Record<string, number>}|null) => void} props.onChange -
- *   Called with `null` once the last limit is cleared, so an emptied form really does clear.
+ * @param {{action?: string, limits?: Record<string, number>, addressLabels?: string[]}|null} props.value
+ * @param {(next: {action: string, limits: Record<string, number>, addressLabels: string[]}) => void} props.onChange
  * @returns {React.ReactElement}
  */
 export default function CommuteFilter({ value, onChange }) {
@@ -47,6 +47,8 @@ export default function CommuteFilter({ value, onChange }) {
 
   const limits = value?.limits ?? {};
   const action = COMMUTE_ACTIONS.includes(value?.action) ? value.action : DEFAULT_COMMUTE_ACTION;
+  const selectedLabels = selectedAddressLabels(value, addresses);
+  const selected = new Set(selectedLabels);
 
   // Nothing to measure from, so nothing to ask. Pointing at the page that fixes it rather than
   // rendering an empty section somebody has to work out for themselves.
@@ -73,20 +75,20 @@ export default function CommuteFilter({ value, onChange }) {
   /**
    * @param {Record<string, number>} nextLimits
    * @param {string} nextAction
+   * @param {string[]} [nextAddressLabels]
    * @returns {void}
    */
-  const emit = (nextLimits, nextAction) => {
+  const emit = (nextLimits, nextAction, nextAddressLabels = selectedLabels) => {
     // Touching the section is what clears the orphans out. Dropping them on load would be a silent
     // edit of a job nobody asked to change; dropping them here happens next to the warning that
     // says so, and only once the user is already editing.
-    const cleaned = Object.fromEntries(Object.entries(nextLimits).filter(([label]) => !orphaned.includes(label)));
-    // An object with no limits in it would filter nothing while still reading as a configured filter
-    // everywhere downstream, so a search with nothing set is null. The one exception is somebody who
-    // picked the action before typing a number: throwing that away would silently undo a choice they
-    // just made and watched take effect. The server normalises it back to null on save, since a
-    // filter with no limits still filters nothing.
-    const empty = Object.keys(cleaned).length === 0;
-    onChange(empty && nextAction === DEFAULT_COMMUTE_ACTION ? null : { action: nextAction, limits: cleaned });
+    const available = new Set(addresses.map((address) => address.label));
+    const addressLabels = [...new Set(nextAddressLabels.filter((label) => available.has(label)))];
+    const enabled = new Set(addressLabels);
+    const cleaned = Object.fromEntries(
+      Object.entries(nextLimits).filter(([label]) => enabled.has(label) && !orphaned.includes(label)),
+    );
+    onChange({ action: nextAction, limits: cleaned, addressLabels });
   };
 
   /**
@@ -103,6 +105,18 @@ export default function CommuteFilter({ value, onChange }) {
       next[label] = minutes;
     }
     emit(next, action);
+  };
+
+  /**
+   * @param {string} label
+   * @param {boolean} enabled
+   * @returns {void}
+   */
+  const setEnabled = (label, enabled) => {
+    const nextLabels = enabled ? [...selectedLabels, label] : selectedLabels.filter((candidate) => candidate !== label);
+    const nextLimits = { ...limits };
+    if (!enabled) delete nextLimits[label];
+    emit(nextLimits, action, nextLabels);
   };
 
   return (
@@ -130,6 +144,15 @@ export default function CommuteFilter({ value, onChange }) {
               {t(`travelTime.mode.${address.mode ?? 'transit'}`)}
               {(address.mode ?? 'transit') === 'transit' ? ` · ${address.departure?.time ?? '08:00'}` : ''}
             </span>
+            <label className="commuteFilter__enabled">
+              <Switch
+                size="small"
+                checked={selected.has(address.label)}
+                aria-label={t('jobs.mutation.commuteUseAddressAria', { label: address.label })}
+                onChange={(checked) => setEnabled(address.label, checked)}
+              />
+              <span>{t('jobs.mutation.commuteUseAddress')}</span>
+            </label>
           </div>
           <InputNumber
             size="small"
@@ -139,6 +162,7 @@ export default function CommuteFilter({ value, onChange }) {
             step={5}
             precision={0}
             hideButtons
+            disabled={!selected.has(address.label)}
             aria-label={t('jobs.mutation.commuteLimitAria', { label: address.label })}
             value={limits[address.label] ?? ''}
             placeholder={t('jobs.mutation.commuteLimitPlaceholder')}
