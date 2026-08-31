@@ -56,6 +56,14 @@ export function getUserSettings(userId) {
   return userSettings;
 }
 
+const jobs = new Map();
+export function setJob(job) {
+  jobs.set(job.id, { userId: 'user1', ...job });
+}
+export function getJob(jobId) {
+  return jobs.get(jobId) ?? { id: jobId, userId: 'user1' };
+}
+
 export async function getSettings() {
   return { baseUrl: '' };
 }
@@ -66,8 +74,9 @@ export function getAddresses(settings) {
   return [];
 }
 
+export const distanceUpdates = [];
 export const updateListingDistances = (id, distances) => {
-  // noop
+  distanceUpdates.push({ id, distances });
 };
 /**
  * The real one reads the stored journeys back onto the listings after a sweep. A test that wants
