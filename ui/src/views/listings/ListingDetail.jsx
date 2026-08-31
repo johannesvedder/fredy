@@ -176,18 +176,11 @@ export default function ListingDetail() {
   const hasGeo =
     listing?.latitude != null && listing?.longitude != null && listing?.latitude !== -1 && listing?.longitude !== -1;
 
-  /**
-   * Two very different reasons a listing has no position, which used to share one sentence.
-   *
-   * NULL means nobody has managed to look it up yet: the lookup at scrape time is best effort, and a
-   * timeout or a rate limit leaves it empty until the next sweep. That is temporary and worth
-   * retrying, and telling somebody their listing "has no valid geocoordinates" while its address sits
-   * on the same screen reads as a claim about the listing rather than about Fredy (issue #418).
-   *
-   * -1 is the geocoder's "looked, found nothing". That one really is about the address, it will not
-   * fix itself, and the way out is the pin drop rather than another lookup.
-   */
+  /** Whether the geocoder has already looked and found no matching place. */
   const geoUnresolved = !hasGeo && listing?.latitude === -1;
+  // A manually placed pin is authoritative. Portal-derived coordinates remain retryable even when
+  // they look valid, because an ambiguous address can have put the listing in the wrong city.
+  const canRetryGeocoding = listing?.address_is_manual !== 1;
 
   // Where the map opens. Without coordinates - the case pin dropping exists for - the user's own
   // reference address is the best guess at the right part of the country; failing that, the map's
@@ -665,9 +658,14 @@ export default function ListingDetail() {
                 below the figures. In this column it sits beside the details and the costing,
                 so the whole listing fits on one screen. */}
             <div className="listing-detail__map-wrapper">
-              <Title heading={4} className="listing-detail__map-title">
-                {t('listing.detail.locationTitle')}
-              </Title>
+              <div className="listing-detail__map-heading">
+                <Title heading={4}>{t('listing.detail.locationTitle')}</Title>
+                {hasGeo && canRetryGeocoding && (
+                  <Button size="small" loading={geocodeRetrying} onClick={retryGeocoding}>
+                    {t('listing.detail.geoRedetermine')}
+                  </Button>
+                )}
+              </div>
               {/* A listing with no coordinates normally gets a warning instead of a map - but those
                   are exactly the ones somebody wants to place by hand, so pin dropping brings the
                   map out anyway. */}
@@ -678,11 +676,9 @@ export default function ListingDetail() {
                   description={
                     <div className="listing-detail__noGeo">
                       <span>{geoUnresolved ? t('listing.detail.noGeoWarning') : t('listing.detail.noGeoPending')}</span>
-                      {/* Only for the temporary case. Offering "try again" for an address the
-                          geocoder has already rejected would be offering the same answer twice. */}
-                      {!geoUnresolved && (
+                      {canRetryGeocoding && (
                         <Button size="small" loading={geocodeRetrying} onClick={retryGeocoding}>
-                          {t('listing.detail.geoRetry')}
+                          {t(geoUnresolved ? 'listing.detail.geoRedetermine' : 'listing.detail.geoRetry')}
                         </Button>
                       )}
                     </div>

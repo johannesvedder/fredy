@@ -17,7 +17,8 @@ vi.mock('../../../lib/services/providers/providerCountries.js', () => ({
 
 const NOT_FOUND = { lat: -1, lng: -1 };
 const geocodeMock = vi.fn();
-vi.mock('../../../lib/services/geocoding/client/nominatimClient.js', () => ({
+vi.mock('../../../lib/services/geocoding/client/nominatimClient.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   geocode: geocodeMock,
   isPaused: () => false,
 }));
@@ -73,11 +74,47 @@ describe('geocodeAddress retrying without a trailing parenthesis', () => {
     expect(asked()).toHaveLength(2);
   });
 
-  it('does not retry an address with no parenthesis to drop', async () => {
+  it('does not retry an address with neither a parenthesis nor a postcode fallback', async () => {
     geocodeMock.mockResolvedValue(NOT_FOUND);
 
-    await geocodeAddress('40217 Unterbilk', ['de']);
-    expect(asked()).toEqual(['40217 Unterbilk']);
+    await geocodeAddress('Unterbilk', ['de']);
+    expect(asked()).toEqual(['Unterbilk']);
+  });
+
+  it('falls back to the postcode after an ambiguous place name is rejected', async () => {
+    geocodeMock.mockResolvedValueOnce(NOT_FOUND).mockResolvedValueOnce({ lat: 51.6166565, lng: 7.1857027 });
+
+    await expect(geocodeAddress('45659 Stadtmitte', ['de'])).resolves.toEqual({
+      lat: 51.6166565,
+      lng: 7.1857027,
+    });
+    expect(asked()).toEqual(['45659 Stadtmitte', '45659']);
+  });
+
+  it.each([
+    ['Austrian', '1030 Wien', ['at'], '1030'],
+    ['Swiss', '8001 Zürich', ['ch'], '8001'],
+  ])('falls back to a four-digit postcode for the %s address', async (_label, address, countries, postcode) => {
+    geocodeMock.mockResolvedValueOnce(NOT_FOUND).mockResolvedValueOnce({ lat: 1, lng: 2 });
+
+    await expect(geocodeAddress(address, countries)).resolves.toEqual({ lat: 1, lng: 2 });
+    expect(asked()).toEqual([address, postcode]);
+  });
+
+  it('falls back to the positioned postcode instead of an earlier mixed-scope house number', async () => {
+    geocodeMock.mockResolvedValueOnce(NOT_FOUND).mockResolvedValueOnce({ lat: 1, lng: 2 });
+    const address = 'Musterstraße 1030, 10117 Berlin';
+
+    await expect(geocodeAddress(address, ['de', 'at'])).resolves.toEqual({ lat: 1, lng: 2 });
+    expect(asked()).toEqual([address, '10117']);
+  });
+
+  it('does not fall back to a lone house number before a locality', async () => {
+    geocodeMock.mockResolvedValue(NOT_FOUND);
+    const address = 'Musterstraße 1030 Wien';
+
+    await expect(geocodeAddress(address, ['at'])).resolves.toEqual(NOT_FOUND);
+    expect(asked()).toEqual([address]);
   });
 
   // A null answer means the geocoder could not be reached, or is standing off after a 429. Asking
@@ -85,8 +122,8 @@ describe('geocodeAddress retrying without a trailing parenthesis', () => {
   it('does not retry when the geocoder never answered', async () => {
     geocodeMock.mockResolvedValue(null);
 
-    await expect(geocodeAddress('40217 Unterbilk (0.6 km)', ['de'])).resolves.toBeNull();
-    expect(asked()).toEqual(['40217 Unterbilk (0.6 km)']);
+    await expect(geocodeAddress('40218 Flingern (0.6 km)', ['de'])).resolves.toBeNull();
+    expect(asked()).toEqual(['40218 Flingern (0.6 km)']);
   });
 
   it('does not retry an address that is nothing but a parenthesis', async () => {
