@@ -1067,6 +1067,7 @@
   "jobs.mutation.commuteActionIdle": "Takes effect once you set a limit above.",
   "listing.detail.noGeoPending": "Fredy has not worked out where this is yet. It will try again on its own shortly.",
   "listing.detail.geoRetry": "Try now",
+  "listing.detail.geoRedetermine": "Re-determine location",
   "listing.detail.toastGeoFound": "Found it. The map is up to date.",
   "listing.detail.toastGeoNotFound": "No place found for this address. You can place it on the map by hand instead.",
   "listing.detail.toastGeoUnavailable": "The address service is not answering right now. Please try again in a few minutes.",

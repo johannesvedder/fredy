@@ -1067,6 +1067,7 @@
   "jobs.mutation.commuteActionIdle": "Greift, sobald du oben ein Limit setzt.",
   "listing.detail.noGeoPending": "Fredy hat noch nicht herausgefunden, wo das ist. Es versucht es demnächst von selbst noch einmal.",
   "listing.detail.geoRetry": "Jetzt versuchen",
+  "listing.detail.geoRedetermine": "Standort neu bestimmen",
   "listing.detail.toastGeoFound": "Gefunden. Die Karte ist aktuell.",
   "listing.detail.toastGeoNotFound": "Zu dieser Adresse wurde kein Ort gefunden. Du kannst das Inserat stattdessen von Hand auf der Karte setzen.",
   "listing.detail.toastGeoUnavailable": "Der Adressdienst antwortet gerade nicht. Bitte versuch es in ein paar Minuten noch einmal.",
