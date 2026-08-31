@@ -44,21 +44,37 @@ beforeEach(() => {
   adapters = [];
 });
 
+describe('notification/notify - new listings', () => {
+  it('passes the job owner language to adapters', async () => {
+    const email = { config: { id: 'email' }, send: vi.fn(() => Promise.resolve()) };
+    adapters = [email];
+    const notify = await loadNotify();
+
+    notify.send('immowelt', [{ title: 'A flat' }], [{ id: 'email' }], 'job1', 'https://fredy.example', 'de');
+
+    expect(email.send).toHaveBeenCalledWith(
+      expect.objectContaining({ serviceName: 'immowelt', jobKey: 'job1', language: 'de' }),
+    );
+  });
+});
+
 describe('notification/notify - price changes', () => {
   it('calls sendPriceChange on an adapter that implements it', async () => {
     const modern = { config: { id: 'modern' }, send: vi.fn(), sendPriceChange: vi.fn(() => Promise.resolve()) };
     adapters = [modern];
     const notify = await loadNotify();
 
-    notify.sendPriceChange('immowelt', [change], [{ id: 'modern' }], 'job1', 'https://fredy.example');
+    notify.sendPriceChange('immowelt', [change], [{ id: 'modern' }], 'job1', 'https://fredy.example', 'de');
 
-    expect(modern.sendPriceChange).toHaveBeenCalledTimes(1);
+    expect(modern.sendPriceChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        serviceName: 'immowelt',
+        jobKey: 'job1',
+        baseUrl: 'https://fredy.example',
+        language: 'de',
+      }),
+    );
     expect(modern.send).not.toHaveBeenCalled();
-    expect(modern.sendPriceChange.mock.calls[0][0]).toMatchObject({
-      serviceName: 'immowelt',
-      jobKey: 'job1',
-      baseUrl: 'https://fredy.example',
-    });
   });
 
   // Third-party adapters written before price tracking existed still have to get something, and it
@@ -68,14 +84,16 @@ describe('notification/notify - price changes', () => {
     adapters = [legacy];
     const notify = await loadNotify();
 
-    notify.sendPriceChange('immowelt', [change], [{ id: 'legacy' }], 'job1', 'https://fredy.example');
+    notify.sendPriceChange('immowelt', [change], [{ id: 'legacy' }], 'job1', 'https://fredy.example', 'de');
 
-    expect(legacy.send).toHaveBeenCalledTimes(1);
-    const sentTitle = legacy.send.mock.calls[0][0].newListings[0].title;
-    expect(sentTitle).toContain('Price reduced');
-    expect(sentTitle).toContain('1200 €');
-    expect(sentTitle).toContain('1100 €');
-    expect(sentTitle).toContain('A flat');
+    expect(legacy.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        language: 'de',
+        newListings: [
+          expect.objectContaining({ title: expect.stringMatching(/Price reduced.*1200 €.*1100 €.*A flat/) }),
+        ],
+      }),
+    );
   });
 
   it('fans out to every configured adapter and ignores the rest', async () => {
