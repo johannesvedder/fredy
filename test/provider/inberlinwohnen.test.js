@@ -57,6 +57,7 @@ describe('#inberlinwohnen testsuite()', () => {
       const notificationObj = get();
       expect(notificationObj).toBeTypeOf('object');
       expect(notificationObj.serviceName).toBe('inberlinwohnen');
+      expect(notificationObj.language).toBe('en');
       expect(notificationObj.payload.length).toBeGreaterThan(0);
       notificationObj.payload.forEach((notify) => {
         /** check the actual structure **/

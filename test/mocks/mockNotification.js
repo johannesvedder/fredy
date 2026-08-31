@@ -5,8 +5,8 @@
 
 let tmpStore = {};
 
-export const send = (serviceName, payload) => {
-  tmpStore = { serviceName, payload };
+export const send = (serviceName, payload, notificationConfig, jobKey, baseUrl, language) => {
+  tmpStore = { serviceName, payload, language };
   return [Promise.resolve()];
 };
 

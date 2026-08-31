@@ -178,6 +178,7 @@ describe('services/listings/priceHistoryService', () => {
       await notifyPriceChanges([change('job1')]);
 
       expect(state.sent[0][1][0].changeHeadline).toBe('Preis gesenkt');
+      expect(state.sent[0][5]).toBe('de');
     });
 
     it('skips a job that has gone away rather than throwing', async () => {
