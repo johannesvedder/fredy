@@ -1,10 +1,10 @@
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
-<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<html xmlns="http://www.w3.org/1999/xhtml" lang="{{language}}" xml:lang="{{language}}">
 <head>
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta http-equiv="X-UA-Compatible" content="IE=edge" />
-    <title>Fredy found some new listings</title>
+    <title>{{title}}</title>
     <style type="text/css">
         body { margin:0; padding:0; background:#000000; }
         table { border-collapse:collapse; }
@@ -40,9 +40,13 @@
                         <table role="presentation" width="100%">
                             <tr>
                                 <td align="center">
-                                    <h1 class="h1" style="text-align:center;">
-                                        Service {{serviceName}} found {{numberOfListings}} new listings
-                                    </h1>
+                                    <h1 class="h1" style="text-align:center;">{{heading}}</h1>
+                                </td>
+                            </tr>
+                            <tr><td class="sp-8"></td></tr>
+                            <tr>
+                                <td align="center">
+                                    <p class="p">{{labels.job}}: {{jobKey}} | {{labels.service}}: {{serviceName}}</p>
                                 </td>
                             </tr>
                             <tr><td class="sp-12"></td></tr>
@@ -78,23 +82,23 @@
                                         <table role="presentation" width="100%">
                                             <tr>
                                                 <td class="stack" style="vertical-align:top; width:50%; padding-right:8px;">
-                                                    <p class="meta"><strong>Price</strong><br/>{{#if this.price}}{{this.price}}{{else}}unknown{{/if}}</p>
+                                                    <p class="meta"><strong>{{../labels.price}}</strong><br/>{{#if this.price}}{{this.price}}{{else}}{{../labels.unknown}}{{/if}}</p>
                                                 </td>
                                                 <td class="stack" style="vertical-align:top; width:50%; padding-left:8px;">
-                                                    <p class="meta"><strong>Size</strong><br/>{{#if this.size}}{{this.size}}{{else}}unknown{{/if}}</p>
+                                                    <p class="meta"><strong>{{../labels.size}}</strong><br/>{{#if this.size}}{{this.size}}{{else}}{{../labels.unknown}}{{/if}}</p>
                                                 </td>
                                             </tr>
                                             <tr><td class="sp-8"></td><td class="sp-8"></td></tr>
                                             <tr>
                                                 <td colspan="2">
-                                                    <p class="meta"><strong>Address</strong><br/>{{#if this.address}}{{this.address}}{{else}}unknown{{/if}}</p>
+                                                    <p class="meta"><strong>{{../labels.address}}</strong><br/>{{#if this.address}}{{this.address}}{{else}}{{../labels.unknown}}{{/if}}</p>
                                                 </td>
                                             </tr>
                                             {{#if this.commute}}
                                             <tr><td class="sp-8"></td><td class="sp-8"></td></tr>
                                             <tr>
                                                 <td colspan="2">
-                                                    <p class="meta"><strong>Commute</strong><br/>{{this.commute}}</p>
+                                                    <p class="meta"><strong>{{../labels.commute}}</strong><br/>{{this.commute}}</p>
                                                 </td>
                                             </tr>
                                             {{/if}}
@@ -108,14 +112,14 @@
                     <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" href="{{this.link}}" arcsize="8%" strokecolor="#00dc73" strokeweight="0" fillcolor="#00dc73" style="height:40px;v-text-anchor:middle;width:180px;">
                       <w:anchorlock/>
                       <center style="color:#0b0b0b;font-family:Arial;font-size:14px;font-weight:bold;">
-                        View Listing
+                        {{../labels.viewListing}}
                       </center>
                     </v:roundrect>
                     <![endif]-->
                                         <!--[if !mso]><!-- -->
-                                        <a href="{{this.link}}" class="btn" target="_blank">View Listing</a>
+                                        <a href="{{this.link}}" class="btn" target="_blank">{{../labels.viewListing}}</a>
                                         {{#if this.fredyUrl}}
-                                        <a href="{{this.fredyUrl}}" class="btn" style="background:#1a6fff;color:#ffffff;margin-left:8px;" target="_blank">Open in Fredy</a>
+                                        <a href="{{this.fredyUrl}}" class="btn" style="background:#1a6fff;color:#ffffff;margin-left:8px;" target="_blank">{{../labels.openInFredy}}</a>
                                         {{/if}}
                                         <!--<![endif]-->
                                     </td>
@@ -130,7 +134,7 @@
                 <tr><td class="sp-16"></td></tr>
                 <tr>
                     <td align="center">
-                        <p class="p" style="color:#9f9f9f;">Powered by Fredy</p>
+                        <p class="p" style="color:#9f9f9f;">{{labels.poweredBy}}</p>
                     </td>
                 </tr>
                 <tr><td class="sp-20"></td></tr>
