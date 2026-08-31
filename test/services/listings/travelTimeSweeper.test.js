@@ -8,6 +8,7 @@ import { vi, describe, it, expect, beforeEach } from 'vitest';
 const root = (await import('node:path')).resolve('.');
 const storagePath = root + '/lib/services/storage/listingsStorage.js';
 const settingsPath = root + '/lib/services/storage/settingsStorage.js';
+const jobStoragePath = root + '/lib/services/storage/jobStorage.js';
 const clientPath = root + '/lib/services/transit/transitousClient.js';
 const reachabilityPath = root + '/lib/services/transit/reachabilityService.js';
 const planPath = root + '/lib/services/transit/travelTimeService.js';
@@ -19,6 +20,17 @@ const LNG = 13.3888;
 
 /** Fixed "now", so the reference departure is deterministic. A Monday. */
 const NOW = new Date(2026, 7, 3, 9, 0, 0).getTime();
+
+/**
+ * @returns {{promise: Promise<any>, resolve: (value: any) => void}}
+ */
+function deferred() {
+  let resolve;
+  const promise = new Promise((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
 
 let state;
 
@@ -34,9 +46,27 @@ async function loadSweeper() {
     getListingsDueForTravelTimes: ({ limit }) => state.due.slice(0, limit),
     getTravelTimesForListings: (ids) =>
       new Map(ids.filter((id) => state.stored.has(id)).map((id) => [id, state.stored.get(id)])),
-    saveListingTravelTimes: (listingId, entries, _at, opts) =>
-      state.saved.push({ listingId, entries, stamp: opts?.stamp !== false }),
-    recordTravelTimeFailure: (listingId) => state.failures.push(listingId),
+    getListingRoutingCoordinates: (id) => {
+      if (state.persistedCoordinates.has(id)) return state.persistedCoordinates.get(id);
+      const listing = state.due.find((entry) => entry.id === id);
+      return listing == null ? null : { latitude: listing.latitude, longitude: listing.longitude };
+    },
+    saveListingTravelTimes: (listingId, entries, at, opts) => {
+      const stamp = opts?.stamp !== false;
+      state.saved.push({ listingId, entries, stamp });
+      if (stamp) state.travelTimesAt[listingId] = at;
+    },
+    recordTravelTimeFailure: (listingId, at) => {
+      state.failures.push(listingId);
+      state.travelTimesAt[listingId] = at;
+    },
+  }));
+  vi.doMock(jobStoragePath, () => ({
+    getJob: (jobId) => ({
+      id: jobId,
+      userId: state.usersByJob[jobId] ?? 'u1',
+      commuteFilter: state.commuteFiltersByJob[jobId] ?? null,
+    }),
   }));
   vi.doMock(settingsPath, () => ({
     getSettings: async () => state.settings,
@@ -119,7 +149,11 @@ beforeEach(() => {
     stored: new Map(),
     saved: [],
     failures: [],
+    travelTimesAt: { l1: null },
+    persistedCoordinates: new Map(),
     addressesByUser: { u1: [address()] },
+    usersByJob: { j1: 'u1' },
+    commuteFiltersByJob: {},
     settings: {
       travelTimeLimitPerRun: 500,
       travelTimeMaxAgeDays: 30,
@@ -138,6 +172,105 @@ beforeEach(() => {
 });
 
 describe('runTravelTimeSweep', () => {
+  it('honours each job address selection during the periodic sweep', async () => {
+    state.commuteFiltersByJob.j1 = { addressLabels: ['Home'], limits: {} };
+
+    const { run } = await loadSweeper();
+    await run({ now: NOW });
+
+    expect(state.reachabilityCalls).toHaveLength(1);
+    expect(state.saved[0].entries.map((entry) => entry.label)).toEqual(['Home']);
+  });
+
+  it('keeps different selections separate for two jobs owned by the same user', async () => {
+    state.addressesByUser.u1 = [address(), address({ label: 'School', coords: { lat: 52.4, lng: 13.3 } })];
+    state.due = [
+      { id: 'l1', latitude: LAT, longitude: LNG, job_id: 'j1', user_id: 'u1' },
+      { id: 'l2', latitude: LAT, longitude: LNG, job_id: 'j2', user_id: 'u1' },
+    ];
+    state.commuteFiltersByJob = {
+      j1: { addressLabels: ['Home'], limits: {} },
+      j2: { addressLabels: ['School'], limits: {} },
+    };
+
+    const { run } = await loadSweeper();
+    await run({ now: NOW });
+
+    expect(state.reachabilityCalls).toHaveLength(2);
+    expect(state.saved.map((saved) => saved.entries[0].label)).toEqual(['Home', 'School']);
+  });
+
+  it('discards a result when the selected addresses change while routing is paused', async () => {
+    const pausedRouting = deferred();
+    state.stops = pausedRouting.promise;
+
+    const { run } = await loadSweeper();
+    const pending = run({ now: NOW });
+    await vi.waitFor(() => expect(state.reachabilityCalls).toHaveLength(1));
+
+    state.addressesByUser.u1 = [address(), address({ label: 'School', coords: { lat: 52.4, lng: 13.3 } })];
+    state.travelTimesAt.l1 = null;
+    pausedRouting.resolve([{ lat: LAT, lng: LNG, minutes: 18, transfers: 1 }]);
+    await pending;
+
+    expect(state.saved).toEqual([]);
+    expect(state.failures).toEqual([]);
+    expect(state.travelTimesAt.l1).toBeNull();
+  });
+
+  it('discards a periodic result when the listing destination changes during origin resolution', async () => {
+    const pausedRouting = deferred();
+    state.stops = pausedRouting.promise;
+
+    const { run } = await loadSweeper();
+    const pending = run({ now: NOW });
+    await vi.waitFor(() => expect(state.reachabilityCalls).toHaveLength(1));
+
+    state.persistedCoordinates.set('l1', { latitude: LAT + 0.1, longitude: LNG + 0.1 });
+    pausedRouting.resolve([{ lat: LAT, lng: LNG, minutes: 18, transfers: 1 }]);
+    await pending;
+
+    expect(state.saved).toEqual([]);
+    expect(state.failures).toEqual([]);
+    expect(state.travelTimesAt.l1).toBeNull();
+  });
+
+  it('does not restore a failure timestamp after the selected address changes', async () => {
+    const pausedRouting = deferred();
+    state.addressesByUser.u1 = [address({ mode: 'car' })];
+    state.streetResult = pausedRouting.promise;
+
+    const { run } = await loadSweeper();
+    const pending = run({ now: NOW });
+    await vi.waitFor(() => expect(state.streetCalls).toHaveLength(1));
+
+    state.commuteFiltersByJob.j1 = { addressLabels: [], limits: {} };
+    state.travelTimesAt.l1 = null;
+    pausedRouting.resolve({ ok: false, reason: 'unroutable' });
+    await pending;
+
+    expect(state.failures).toEqual([]);
+    expect(state.travelTimesAt.l1).toBeNull();
+  });
+
+  it('does not restore a failure after the listing destination changes during street routing', async () => {
+    const pausedRouting = deferred();
+    state.addressesByUser.u1 = [address({ mode: 'car' })];
+    state.streetResult = pausedRouting.promise;
+
+    const { run } = await loadSweeper();
+    const pending = run({ now: NOW });
+    await vi.waitFor(() => expect(state.streetCalls).toHaveLength(1));
+
+    state.persistedCoordinates.set('l1', { latitude: LAT + 0.1, longitude: LNG + 0.1 });
+    pausedRouting.resolve({ ok: false, reason: 'unroutable' });
+    await pending;
+
+    expect(state.failures).toEqual([]);
+    expect(state.saved).toEqual([]);
+    expect(state.travelTimesAt.l1).toBeNull();
+  });
+
   it('asks the routing service once per address, not once per listing', async () => {
     state.due = Array.from({ length: 25 }, (_, i) => ({
       id: `l${i}`,
@@ -424,7 +557,7 @@ describe('runTravelTimeSweep', () => {
 
     const { updateForListings } = await loadSweeper();
 
-    expect(await updateForListings(state.due, [address()], { now: NOW })).toBe(0);
+    expect(await updateForListings(state.due, [address()], { now: NOW, jobId: 'j1', userId: 'u1' })).toBe(0);
     expect(state.reachabilityCalls).toHaveLength(0);
   });
 
@@ -454,7 +587,7 @@ describe('refineTravelTimesForListing', () => {
     };
 
     const { refine } = await loadSweeper();
-    expect(await refine(listing, [address()], { now: NOW })).toBe(true);
+    expect(await refine(listing, [address()], { now: NOW, jobId: 'j1', userId: 'u1' })).toBe(true);
 
     const [entry] = state.saved[0].entries;
     expect(entry.isEstimate).toBe(false);
@@ -473,7 +606,7 @@ describe('refineTravelTimesForListing', () => {
     ]);
 
     const { refine } = await loadSweeper();
-    await refine(listing, [address()], { now: NOW });
+    await refine(listing, [address()], { now: NOW, jobId: 'j1', userId: 'u1' });
 
     expect(state.planCalls).toHaveLength(0);
   });
@@ -488,7 +621,7 @@ describe('refineTravelTimesForListing', () => {
     ]);
 
     const { refine } = await loadSweeper();
-    await refine(listing, [address()], { now: NOW });
+    await refine(listing, [address()], { now: NOW, jobId: 'j1', userId: 'u1' });
 
     expect(state.planCalls).toHaveLength(1);
   });
@@ -502,7 +635,7 @@ describe('refineTravelTimesForListing', () => {
     ]);
 
     const { refine } = await loadSweeper();
-    await refine(listing, [address()], { now: NOW });
+    await refine(listing, [address()], { now: NOW, jobId: 'j1', userId: 'u1' });
 
     expect(state.planCalls).toHaveLength(0);
   });
@@ -514,7 +647,8 @@ describe('refineTravelTimesForListing', () => {
     };
 
     const { refine } = await loadSweeper();
-    await refine(listing, [address(), address({ label: 'Office', mode: 'car' })], { now: NOW });
+    state.addressesByUser.u1 = [address(), address({ label: 'Office', mode: 'car' })];
+    await refine(listing, state.addressesByUser.u1, { now: NOW, jobId: 'j1', userId: 'u1' });
 
     const [home, office] = state.saved[0].entries;
     expect(home.estimateMode).toBe('transit');
@@ -529,7 +663,7 @@ describe('refineTravelTimesForListing', () => {
     state.planResult = { ok: true, times: { transit: null, car: { minutes: 12, distanceMeters: 5400 } } };
 
     const { refine } = await loadSweeper();
-    await refine(listing, [address()], { now: NOW });
+    await refine(listing, [address()], { now: NOW, jobId: 'j1', userId: 'u1' });
 
     const [entry] = state.saved[0].entries;
     expect(entry.transitMinutes).toBe(25);
@@ -544,7 +678,7 @@ describe('refineTravelTimesForListing', () => {
     state.planResult = { ok: true, times: { transit: null, car: { minutes: 12, distanceMeters: 5400 } } };
 
     const { refine } = await loadSweeper();
-    await refine(listing, [address()], { now: NOW });
+    await refine(listing, [address()], { now: NOW, jobId: 'j1', userId: 'u1' });
 
     const [entry] = state.saved[0].entries;
     expect(entry.transitMinutes).toBeNull();
@@ -556,20 +690,98 @@ describe('refineTravelTimesForListing', () => {
     state.planResult = { ok: false, reason: 'unavailable' };
 
     const { refine } = await loadSweeper();
-    await refine(listing, [address()], { now: NOW });
+    await refine(listing, [address()], { now: NOW, jobId: 'j1', userId: 'u1' });
 
     const [entry] = state.saved[0].entries;
     expect(entry.transitMinutes).toBe(25);
     expect(entry.isEstimate).toBe(true);
   });
+
+  it('discards an exact result when the listing destination changes during the lookup', async () => {
+    const pausedRouting = deferred();
+    state.planResult = pausedRouting.promise;
+
+    const { refine } = await loadSweeper();
+    const pending = refine(listing, [address()], { now: NOW, jobId: 'j1', userId: 'u1' });
+    await vi.waitFor(() => expect(state.planCalls).toHaveLength(1));
+
+    state.persistedCoordinates.set('l1', { latitude: LAT + 0.1, longitude: LNG + 0.1 });
+    pausedRouting.resolve({ ok: true, times: { transit: { minutes: 31, transfers: 1 } } });
+
+    expect(await pending).toBe('stale');
+    expect(state.saved).toEqual([]);
+    expect(state.failures).toEqual([]);
+    expect(state.travelTimesAt.l1).toBeNull();
+  });
+
+  it('discards an exact result when the selected addresses change during the lookup', async () => {
+    const pausedRouting = deferred();
+    state.planResult = pausedRouting.promise;
+
+    const { refine } = await loadSweeper();
+    const pending = refine(listing, [address()], { now: NOW, jobId: 'j1', userId: 'u1' });
+    await vi.waitFor(() => expect(state.planCalls).toHaveLength(1));
+
+    state.addressesByUser.u1 = [address({ label: 'School', coords: { lat: 52.4, lng: 13.3 } })];
+    state.travelTimesAt.l1 = null;
+    pausedRouting.resolve({ ok: true, times: { transit: { minutes: 31, transfers: 1 } } });
+
+    expect(await pending).toBe('stale');
+    expect(state.saved).toEqual([]);
+    expect(state.travelTimesAt.l1).toBeNull();
+  });
 });
 
 describe('updateTravelTimesForListings', () => {
-  it('costs no request per listing, which is what keeps notifications cheap', async () => {
-    const listings = Array.from({ length: 10 }, (_, i) => ({ id: `n${i}`, latitude: LAT, longitude: LNG }));
+  it('discards a new-listing result when its destination changes during routing', async () => {
+    const pausedRouting = deferred();
+    state.stops = pausedRouting.promise;
+    state.persistedCoordinates.set('n1', { latitude: LAT, longitude: LNG });
 
     const { updateForListings } = await loadSweeper();
-    const updated = await updateForListings(listings, [address()], { now: NOW });
+    const pending = updateForListings([{ id: 'n1', latitude: LAT, longitude: LNG }], [address()], {
+      now: NOW,
+      jobId: 'j1',
+      userId: 'u1',
+    });
+    await vi.waitFor(() => expect(state.reachabilityCalls).toHaveLength(1));
+
+    state.persistedCoordinates.set('n1', { latitude: LAT + 0.1, longitude: LNG + 0.1 });
+    pausedRouting.resolve([{ lat: LAT, lng: LNG, minutes: 18, transfers: 1 }]);
+
+    expect(await pending).toBe(0);
+    expect(state.saved).toEqual([]);
+    expect(state.failures).toEqual([]);
+  });
+
+  it('discards a new-listing result when the job selection changes during routing', async () => {
+    const pausedRouting = deferred();
+    state.stops = pausedRouting.promise;
+
+    state.persistedCoordinates.set('n1', { latitude: LAT, longitude: LNG });
+    const { updateForListings } = await loadSweeper();
+    const pending = updateForListings([{ id: 'n1', latitude: LAT, longitude: LNG }], [address()], {
+      now: NOW,
+      jobId: 'j1',
+      userId: 'u1',
+    });
+    await vi.waitFor(() => expect(state.reachabilityCalls).toHaveLength(1));
+
+    state.commuteFiltersByJob.j1 = { addressLabels: [], limits: {} };
+    pausedRouting.resolve([{ lat: LAT, lng: LNG, minutes: 18, transfers: 1 }]);
+
+    expect(await pending).toBe(0);
+    expect(state.saved).toEqual([]);
+  });
+
+  it('costs no request per listing, which is what keeps notifications cheap', async () => {
+    const listings = Array.from({ length: 10 }, (_, i) => ({ id: `n${i}`, latitude: LAT, longitude: LNG }));
+    for (const listing of listings) {
+      state.persistedCoordinates.set(listing.id, { latitude: listing.latitude, longitude: listing.longitude });
+    }
+
+    const { updateForListings } = await loadSweeper();
+    const updated = await updateForListings(listings, [address()], { now: NOW, jobId: 'j1', userId: 'u1' });
 
     expect(updated).toBe(10);
     expect(state.reachabilityCalls).toHaveLength(1);
@@ -579,7 +791,13 @@ describe('updateTravelTimesForListings', () => {
   it('does nothing at all when there are no addresses to measure from', async () => {
     const { updateForListings } = await loadSweeper();
 
-    expect(await updateForListings([{ id: 'n1', latitude: LAT, longitude: LNG }], [], { now: NOW })).toBe(0);
+    expect(
+      await updateForListings([{ id: 'n1', latitude: LAT, longitude: LNG }], [], {
+        now: NOW,
+        jobId: 'j1',
+        userId: 'u1',
+      }),
+    ).toBe(0);
     expect(state.reachabilityCalls).toHaveLength(0);
   });
 });

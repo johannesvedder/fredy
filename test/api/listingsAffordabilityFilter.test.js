@@ -37,7 +37,7 @@ import { getUserSettings } from '../../lib/services/storage/settingsStorage.js';
 import listingsPlugin from '../../lib/api/routes/listingsRouter.js';
 import { priceThresholds, rentThresholds } from '../../lib/services/finance/affordability.js';
 
-const COMPLETE_PROFILE = {
+const COMPLETE_PROFILE = /** @type {any} */ ({
   personA: { label: 'A', enabled: true, age: 34, primaryIncome: 3400, secondaryIncome: 0 },
   livingCosts: 1200,
   existingDebtRate: 0,
@@ -50,26 +50,28 @@ const COMPLETE_PROFILE = {
     purchasePriceThreshold: 30000,
     scenarios: [{ id: 'mid', annualRate: 3.8, tilgung: 2, fixedYears: 10 }],
   },
-};
+});
 
+const mockedQueryListings = vi.mocked(queryListings);
+const mockedGetUserSettings = vi.mocked(getUserSettings);
 const buyBand = () => bandFromLastCall()?.buy;
 
 async function buildApp() {
   const app = Fastify();
   app.addHook('onRequest', async (request) => {
-    request.session = { currentUser: 'user-1' };
+    /** @type {any} */ (request).session = { currentUser: 'user-1' };
   });
   await app.register(listingsPlugin);
   await app.ready();
   return app;
 }
 
-const bandFromLastCall = () => queryListings.mock.calls.at(-1)[0].affordabilityBand;
+const bandFromLastCall = () => mockedQueryListings.mock.calls.at(-1)?.[0]?.affordabilityBand;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  queryListings.mockReturnValue({ totalNumber: 0, page: 1, result: [] });
-  getUserSettings.mockReturnValue({ finance_profile: COMPLETE_PROFILE });
+  mockedQueryListings.mockReturnValue({ totalNumber: 0, page: 1, result: [] });
+  mockedGetUserSettings.mockReturnValue({ finance_profile: COMPLETE_PROFILE });
 });
 
 describe('GET /table affordability filter', () => {
@@ -124,7 +126,7 @@ describe('GET /table affordability filter', () => {
   });
 
   it('yields only a rent band for a rent-only profile', async () => {
-    getUserSettings.mockReturnValue({
+    mockedGetUserSettings.mockReturnValue({
       finance_profile: {
         personA: { enabled: true, age: 30, primaryIncome: 3500 },
         livingCosts: 1200,
@@ -140,7 +142,7 @@ describe('GET /table affordability filter', () => {
   });
 
   it('drops the filter when the user has no profile, instead of returning nothing', async () => {
-    getUserSettings.mockReturnValue({});
+    mockedGetUserSettings.mockReturnValue({});
     const app = await buildApp();
     const response = await app.inject({ method: 'GET', url: '/table?affordabilityFilter=affordable' });
 
@@ -150,7 +152,7 @@ describe('GET /table affordability filter', () => {
   });
 
   it('drops the filter when the stored profile is incomplete', async () => {
-    getUserSettings.mockReturnValue({
+    mockedGetUserSettings.mockReturnValue({
       finance_profile: { ...COMPLETE_PROFILE, personA: { enabled: true, age: 34, primaryIncome: 0 } },
     });
     const app = await buildApp();
@@ -185,7 +187,7 @@ describe('GET /table affordability filter', () => {
     expect(getUserSettings).toHaveBeenCalledTimes(1);
     expect(getUserSettings).toHaveBeenCalledWith('user-1');
 
-    getUserSettings.mockClear();
+    mockedGetUserSettings.mockClear();
     await app.inject({ method: 'GET', url: '/table?affordabilityFilter=affordable' });
     expect(getUserSettings).toHaveBeenCalledTimes(1);
   });
@@ -206,7 +208,7 @@ describe('GET /table affordability filter', () => {
       url: '/table?affordabilityFilter=affordable&statusFilter=applied&providerFilter=immoscout&page=2',
     });
 
-    const args = queryListings.mock.calls.at(-1)[0];
+    const args = mockedQueryListings.mock.calls.at(-1)?.[0];
     expect(args.statusFilter).toBe('applied');
     expect(args.providerFilter).toBe('immoscout');
     expect(args.page).toBe(2);
@@ -214,7 +216,11 @@ describe('GET /table affordability filter', () => {
   });
 
   it('does not ship thresholds with the page, since the UI derives them from the same profile', async () => {
-    queryListings.mockReturnValue({ totalNumber: 1, page: 1, result: [{ id: 'l1', price: 300000, dealType: 'buy' }] });
+    mockedQueryListings.mockReturnValue({
+      totalNumber: 1,
+      page: 1,
+      result: [{ id: 'l1', price: 300000, dealType: 'buy' }],
+    });
     const app = await buildApp();
     const response = await app.inject({ method: 'GET', url: '/table' });
 
@@ -229,6 +235,6 @@ describe('GET /table affordability filter', () => {
     const app = await buildApp();
     await app.inject({ method: 'GET', url: '/table?affordabilityFilter=affordable' });
 
-    expect(queryListings.mock.calls.at(-1)[0]).toMatchObject({ userId: 'user-1', isAdmin: false });
+    expect(mockedQueryListings.mock.calls.at(-1)?.[0]).toMatchObject({ userId: 'user-1', isAdmin: false });
   });
 });

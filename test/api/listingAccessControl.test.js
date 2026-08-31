@@ -152,11 +152,13 @@ describe('listing access control', () => {
 
       const plugin = (await import('../../lib/api/routes/listingsRouter.js')).default;
       routes = {};
-      await plugin({
-        get: (path, handler) => (routes[`GET ${path}`] = handler),
-        post: (path, handler) => (routes[`POST ${path}`] = handler),
-        delete: (path, handler) => (routes[`DELETE ${path}`] = handler),
-      });
+      await plugin(
+        /** @type {any} */ ({
+          get: (path, handler) => (routes[`GET ${path}`] = handler),
+          post: (path, handler) => (routes[`POST ${path}`] = handler),
+          delete: (path, handler) => (routes[`DELETE ${path}`] = handler),
+        }),
+      );
     });
 
     it('rejects notes on a foreign listing', async () => {

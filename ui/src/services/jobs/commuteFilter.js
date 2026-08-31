@@ -74,6 +74,25 @@ export function savedAddresses(settings) {
 }
 
 /**
+ * The address labels currently enabled for a job.
+ *
+ * Missing selection is the legacy spelling for all saved addresses. An empty array is deliberately
+ * preserved, because "none" must not turn back into "all" when a new address is added later.
+ *
+ * @param {{addressLabels?: string[], limits?: Record<string, number>}|null|undefined} commuteFilter
+ * @param {Array<Object>} addresses
+ * @returns {string[]}
+ */
+export function selectedAddressLabels(commuteFilter, addresses) {
+  if (Array.isArray(commuteFilter?.addressLabels)) {
+    return commuteFilter.addressLabels;
+  }
+  return (Array.isArray(addresses) ? addresses : [])
+    .map((address) => address?.label)
+    .filter((label) => typeof label === 'string' && label.trim().length > 0);
+}
+
+/**
  * The limits naming an address that is not there any more.
  *
  * Worth its own function because of what the form does with the answer: it warns about these, and

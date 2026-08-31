@@ -18,7 +18,7 @@ import queryString from 'query-string';
  * retains two full snapshots per action in the console - including every loaded listing page - and
  * makes the devtools sluggish exactly when the app has enough data to be worth debugging.
  */
-const DEBUG_STORE = import.meta.env?.VITE_DEBUG_STORE === 'true';
+const DEBUG_STORE = /** @type {any} */ (import.meta).env?.VITE_DEBUG_STORE === 'true';
 
 const logger = (config) => (set, get, api) =>
   config(
@@ -262,6 +262,9 @@ export const useFredyState = create(
               console.error(`Error while trying to get resource for api/jobs. Error:`, Exception);
             }
           },
+          /**
+           * @param {{page?: number, pageSize?: number, freeTextFilter?: any, sortfield?: any, sortdir?: string, filter?: Object}} [options]
+           */
           async getJobsData({
             page = 1,
             pageSize = 20,
@@ -423,6 +426,7 @@ export const useFredyState = create(
               throw Exception;
             }
           },
+          /** @param {{jobId?: string|null, minPrice?: number|null, maxPrice?: number|null}} [options] */
           async getListingsForMap({ jobId, minPrice, maxPrice } = {}) {
             try {
               const qryString = queryString.stringify(
@@ -438,6 +442,7 @@ export const useFredyState = create(
                 listingsData: {
                   ...state.listingsData,
                   mapListings: response.json?.listings || [],
+                  mapReferenceAddresses: response.json?.referenceAddresses || [],
                   maxPrice: response.json?.maxPrice || 0,
                 },
               }));
@@ -729,6 +734,7 @@ export const useFredyState = create(
           page: 1,
           result: [],
           mapListings: [],
+          mapReferenceAddresses: [],
           currentListing: null,
           maxPrice: 0,
         },
@@ -811,7 +817,7 @@ export const useFredyState = create(
  * reference equality while looking like it had shallow equality.
  *
  * @template T
- * @param {(state: FredyState) => T} selector
+ * @param {(state: any) => T} selector
  * @returns {T}
  */
 export function useSelector(selector) {
@@ -835,7 +841,7 @@ export function useActions() {
  * is read off the wrapper the store attached to it, instead of being recovered by scanning every
  * slice on every render.
  *
- * @param {Function} action - The action function from useActions()
+ * @param {(Function & {actionPath?: string})} action - The action function from useActions()
  * @returns {boolean}
  */
 export function useIsLoading(action) {

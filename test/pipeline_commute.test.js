@@ -10,9 +10,8 @@ import { get as getLastNotification, reset as resetNotifications } from './mocks
 
 // The sweep is a network call and is not what these tests are about: they check what the pipeline
 // does with travel times, and the listings arrive carrying their own.
-vi.mock('../lib/services/listings/travelTimeSweeper.js', () => ({
-  updateTravelTimesForListings: async () => {},
-}));
+const updateTravelTimesForListings = vi.fn(async () => {});
+vi.mock('../lib/services/listings/travelTimeSweeper.js', () => ({ updateTravelTimesForListings }));
 
 const HOME = { lat: 52.52, lng: 13.4 };
 
@@ -74,8 +73,69 @@ async function notifiedIds({ listings, providerId, commuteFilter = null }) {
 describe("applying a job's commute filter", () => {
   beforeEach(() => {
     mockStore.deletedIds.length = 0;
+    mockStore.distanceUpdates.length = 0;
     resetNotifications();
-    mockStore.setUserSettings({ home_addresses: [WORK] });
+    updateTravelTimesForListings.mockClear();
+    mockStore.setUserSettings({
+      home_addresses: [WORK, { label: 'School', address: 'school', coords: { lat: 52.4, lng: 13.3 }, mode: 'transit' }],
+    });
+  });
+
+  it('calculates travel times only for the addresses selected by this job', async () => {
+    await notifiedIds({
+      listings: [listing('near', 12)],
+      providerId: 'commute-selection',
+      commuteFilter: { addressLabels: ['Work'], limits: {} },
+    });
+
+    expect(updateTravelTimesForListings).toHaveBeenCalledOnce();
+    const calls = /** @type {any[][]} */ (updateTravelTimesForListings.mock.calls);
+    expect(calls[0][1].map((address) => address.label)).toEqual(['Work']);
+    expect(calls[0][2]).toEqual({ jobId: 'job-commute-selection', userId: 'user1' });
+  });
+
+  it('re-reads the current job selection before persisting distances', async () => {
+    const Fredy = await mockFredy();
+    const job = /** @type {any} */ ({
+      id: 'job-current-distance-selection',
+      notificationAdapter: null,
+      specFilter: null,
+      spatialFilter: null,
+      commuteFilter: { action: 'notify', addressLabels: ['Work'], limits: {} },
+    });
+    const fredy = /** @type {any} */ (
+      new Fredy(
+        {
+          url: 'http://example.com',
+          crawlFields: {},
+          normalize: (value) => value,
+          filter: () => true,
+          requiredFieldNames: [],
+        },
+        job,
+        'current-distance-selection',
+        { checkAndAddEntry: () => false },
+        undefined,
+      )
+    );
+    mockStore.setJob({
+      ...job,
+      commuteFilter: { action: 'notify', addressLabels: ['School'], limits: {} },
+    });
+
+    fredy._calculateDistance([{ id: 'listing-1', latitude: 52.5, longitude: 13.4 }]);
+
+    expect(mockStore.distanceUpdates[0].distances.map((distance) => distance.label)).toEqual(['School']);
+  });
+
+  it('calculates no travel times for an explicit empty selection', async () => {
+    await notifiedIds({
+      listings: [listing('near', 12)],
+      providerId: 'commute-selection-none',
+      commuteFilter: { addressLabels: [], limits: {} },
+    });
+
+    expect(updateTravelTimesForListings).not.toHaveBeenCalled();
   });
 
   it('notifies about everything when the job has no filter', async () => {

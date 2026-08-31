@@ -20,7 +20,7 @@ vi.mock('../lib/services/geocoding/geoCodingService.js', () => ({
   geocodeAddress: mockStore.geocodeAddress,
 }));
 vi.mock('../lib/services/storage/jobStorage.js', () => ({
-  getJob: (jobKey) => ({ id: jobKey, userId: 'user1' }),
+  getJob: mockStore.getJob,
 }));
 vi.mock('../lib/services/sse/sse-broker.js', () => ({
   sendToUser: (userId, event, data) => {
@@ -79,6 +79,7 @@ export const mockFredy = async () => {
   const FredyPipelineExecutioner = mod.default;
   return class TestPipeline extends FredyPipelineExecutioner {
     constructor(providerConfig, job, providerId, similarityCache, browser, options = {}) {
+      mockStore.setJob(job);
       super(providerConfig, job, providerId, similarityCache, browser, { maxDetailFetches: 1, ...options });
     }
   };

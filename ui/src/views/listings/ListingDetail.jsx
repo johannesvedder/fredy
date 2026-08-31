@@ -3,7 +3,7 @@
  * Licensed under Apache-2.0 with Commons Clause and Attribution/Naming Clause
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useSelector, useActions } from '../../services/state/store.js';
 import {
@@ -50,7 +50,6 @@ import { formatEuroPrice } from '../../services/price/priceService.js';
 import { getBoundsFromCoords } from './mapUtils.js';
 import { applyRouteLayers, buildRouteData } from './detailMapLayers.js';
 import { TRAVEL_MODES } from '../../components/transit/travelTimeFormat.js';
-import { getAddresses } from '../../utils.js';
 import { xhrPost, xhrGet, xhrDelete, errorMessage } from '../../services/xhr.js';
 import ListingDeletionModal from '../../components/ListingDeletionModal.jsx';
 
@@ -96,7 +95,7 @@ export default function ListingDetail() {
   const listing = useSelector((state) => state.listingsData.currentListing);
   const userSettings = useSelector((state) => state.userSettings.settings);
   const connectivityEnabled = useSelector((state) => state.generalSettings.settings?.connectivityEnabled === true);
-  const homeAddresses = useMemo(() => getAddresses(userSettings), [userSettings]);
+  const homeAddresses = Array.isArray(listing?.referenceAddresses) ? listing.referenceAddresses : [];
   const listingDeletionPref = userSettings?.listing_deletion_preference;
   const defaultDeleteType = listingDeletionPref?.hardDelete ? 'hard' : 'soft';
   // The listing does name a provider, but the pin can be dragged anywhere the user's own searches
@@ -227,26 +226,32 @@ export default function ListingDetail() {
     const mapInstance = map.current;
     const markers = [];
 
+    const listingPopupContent = document.createElement('div');
+    const listingPopupTitle = document.createElement('h4');
+    listingPopupTitle.textContent = t('listing.detail.mapPopupListingLocation');
+    const listingPopupAddress = document.createElement('p');
+    listingPopupAddress.textContent = listing.address;
+    listingPopupContent.append(listingPopupTitle, listingPopupAddress);
+
     markers.push(
       new maplibregl.Marker({ color: '#3FB1CE' })
         .setLngLat([listing.longitude, listing.latitude])
-        .setPopup(
-          new maplibregl.Popup({ offset: 25 }).setHTML(
-            `<h4>${t('listing.detail.mapPopupListingLocation')}</h4><p>${listing.address}</p>`,
-          ),
-        )
+        .setPopup(new maplibregl.Popup({ offset: 25 }).setDOMContent(listingPopupContent))
         .addTo(mapInstance),
     );
 
     homeAddresses.forEach((home) => {
+      const popupContent = document.createElement('div');
+      const title = document.createElement('h4');
+      title.textContent = home.label || t('listing.detail.mapPopupHomeAddress');
+      const address = document.createElement('p');
+      address.textContent = home.address;
+      popupContent.append(title, address);
+
       markers.push(
         new maplibregl.Marker({ color: HOME_MARKER_COLOR })
           .setLngLat([home.coords.lng, home.coords.lat])
-          .setPopup(
-            new maplibregl.Popup({ offset: 25 }).setHTML(
-              `<h4>${home.label || t('listing.detail.mapPopupHomeAddress')}</h4><p>${home.address}</p>`,
-            ),
-          )
+          .setPopup(new maplibregl.Popup({ offset: 25 }).setDOMContent(popupContent))
           .addTo(mapInstance),
       );
     });

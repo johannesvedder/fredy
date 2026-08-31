@@ -10,6 +10,7 @@ import {
   countCommuteLimits,
   orphanedCommuteLabels,
   savedAddresses,
+  selectedAddressLabels,
   toCommuteLimit,
 } from '../../ui/src/services/jobs/commuteFilter.js';
 import { describeJobRefinements } from '../../ui/src/services/jobs/jobSummary.js';
@@ -73,6 +74,20 @@ describe('commuteFilter', () => {
       expect(savedAddresses({ home_addresses: [null, { label: '  ' }, { label: 'Work' }] })).toEqual([
         { label: 'Work' },
       ]);
+    });
+  });
+
+  describe('selectedAddressLabels', () => {
+    const addresses = [{ label: 'Work' }, { label: 'School' }];
+
+    it('defaults a legacy job to every current address', () => {
+      expect(selectedAddressLabels(null, addresses)).toEqual(['Work', 'School']);
+      expect(selectedAddressLabels({ limits: { Work: 35 } }, addresses)).toEqual(['Work', 'School']);
+    });
+
+    it('preserves an explicit empty selection and ignores addresses added later', () => {
+      expect(selectedAddressLabels({ addressLabels: [] }, addresses)).toEqual([]);
+      expect(selectedAddressLabels({ addressLabels: ['Work'] }, addresses)).toEqual(['Work']);
     });
   });
 
